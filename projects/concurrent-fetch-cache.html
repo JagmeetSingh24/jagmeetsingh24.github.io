@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Concurrent Fetch-On-Miss Cache in C | Jagmeet Singh</title>
+  <meta name="description" content="A multithreaded C cache that fetches missing objects from a slow backing store without blocking hits, merges duplicate misses into one fetch, caps concurrent fetches, and shuts down cleanly. Verified with stress tests, Helgrind, and Valgrind.">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav aria-label="Site">
+      <a class="home" href="../index.html">Jagmeet Singh</a>
+      <a href="../index.html#projects">Projects</a>
+      <a href="https://github.com/JagmeetSingh24">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <h1>A concurrent cache that never makes hits wait for slow I/O</h1>
+      <p class="lede">I designed and wrote the synchronization layer for a multithreaded cache in C. It fetches missing objects from a slow backing store, merges duplicate misses into a single fetch, caps how many fetches run at once, and shuts down without hung threads or leaked memory.</p>
+
+      <dl class="facts">
+        <div><dt>Role</dt><dd>Designed and wrote the concurrency layer in <code>cache.c</code> (about 450 lines)</dd></div>
+        <div><dt>Course</dt><dd>CSC 139 Operating Systems, Sacramento State, Fall 2026</dd></div>
+        <div><dt>Tools</dt><dd>C, POSIX threads, Valgrind (Helgrind, Memcheck), Python test oracle</dd></div>
+        <div><dt>Result</dt><dd>Passes the functional, stress, Helgrind and Memcheck checks with 0 errors</dd></div>
+      </dl>
+
+      <div class="links">
+        <a class="button" href="https://github.com/JagmeetSingh24/concurrent-fetch-cache">Code on GitHub</a>
+        <a class="button" href="#verification">See the test results</a>
+      </div>
+
+      <h2 id="problem">The problem</h2>
+      <p>A cache sits in front of something slow, like a database or a remote object store. When a <code>GET</code> misses, the cache has to fetch the object, which takes orders of magnitude longer than a lookup in RAM. If a thread holds the cache lock during that fetch, every other client waits too, even ones asking for objects that are already cached.</p>
+      <p>Releasing the lock during the fetch fixes that, but it creates three new problems at once:</p>
+      <ul>
+        <li><strong>Stampedes.</strong> If several clients miss on the same key at the same moment, each one starts its own fetch and they race to insert duplicate copies.</li>
+        <li><strong>Overload.</strong> A burst of misses on different keys can hammer the backing store unless concurrent fetches are capped at a limit <em>K</em>.</li>
+        <li><strong>Liveness.</strong> When a fetch fails or the service shuts down, threads waiting on that fetch or on a free slot must wake up and exit instead of sleeping forever.</li>
+      </ul>
+      <p><strong>What I built vs. what was provided.</strong> The instructor provided the memory-pool allocator, hash index and FIFO/clock eviction (<code>pool.c</code>, <code>index.c</code>), a simulated backing store that flags throttle and stampede violations at runtime (<code>backing.c</code>), the trace parser and worker dispatcher, the test oracle, and a few helpers at the top of <code>cache.c</code>. The course materials describe the general patterns. I designed the shared state and the protocol and wrote all of it: <code>struct cache_sync</code>, the in-flight records, ticket-ordered entry, <code>cache_init</code>, <code>cache_shutdown</code>, <code>cache_destroy</code>, <code>handle_get</code> and <code>handle_put</code>.</p>
+
+      <h2 id="architecture">Architecture</h2>
+      <p>One mutex, <code>sync-&gt;lock</code>, protects all shared state: the pool, hash index, eviction policy, statistics, and my own synchronization state.</p>
+<pre><code>struct cache_sync {
+    pthread_mutex_t lock;           <span class="c">/* protects all cache and sync state */</span>
+    pthread_cond_t turn_cv;         <span class="c">/* waits for req-&gt;sequence == next_seq */</span>
+    size_t next_seq;                <span class="c">/* next request allowed to enter */</span>
+    pthread_cond_t throttle_cv;     <span class="c">/* waits for active_fetches &lt; max_fetches */</span>
+    size_t active_fetches;          <span class="c">/* threads inside backing_fetch() */</span>
+    int shutdown;                   <span class="c">/* set once by cache_shutdown */</span>
+    inflight_t *inflight_head;      <span class="c">/* keys currently being fetched */</span>
+};</code></pre>
+      <p>Every <code>GET</code> takes the lock, waits for its turn, and then follows one of four paths:</p>
+      <figure class="wide">
+        <div class="diagram">
+          <svg viewBox="0 0 960 330" role="img" aria-labelledby="gp-title gp-desc" xmlns="http://www.w3.org/2000/svg">
+            <title id="gp-title">The four paths a GET request can take</title>
+            <desc id="gp-desc">After taking the lock and waiting for its turn, a GET aborts if shutdown is set, returns HIT if the key is cached, waits on the in-flight record if another thread is already fetching the key, and otherwise becomes the fetcher.</desc>
+            <defs>
+              <marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path class="ah" d="M0,0 L10,5 L0,10 z"/>
+              </marker>
+            </defs>
+            <rect class="blk" x="20" y="135" width="150" height="60" rx="4"/>
+            <text class="t-title" x="95" y="161" text-anchor="middle">GET key</text>
+            <text class="t-small" x="95" y="180" text-anchor="middle">from a worker thread</text>
+            <path class="w" d="M170,165 H208" marker-end="url(#arr3)"/>
+
+            <rect class="new" x="210" y="135" width="160" height="60" rx="4"/>
+            <text class="t-title" x="290" y="161" text-anchor="middle">lock, wait for turn</text>
+            <text class="t-small" x="290" y="180" text-anchor="middle">ticket = trace order</text>
+
+            <path class="w" d="M370,165 H395 V45 H428" marker-end="url(#arr3)"/>
+            <path class="w" d="M395,125 H428" marker-end="url(#arr3)"/>
+            <path class="w" d="M395,165 V205 H428" marker-end="url(#arr3)"/>
+            <path class="w" d="M395,205 V285 H428" marker-end="url(#arr3)"/>
+
+            <rect class="blk" x="430" y="20" width="170" height="50" rx="4"/>
+            <text class="t-title" x="515" y="50" text-anchor="middle">shutdown set</text>
+            <rect class="blk" x="430" y="100" width="170" height="50" rx="4"/>
+            <text class="t-title" x="515" y="130" text-anchor="middle">key in the index</text>
+            <rect class="blk" x="430" y="180" width="170" height="50" rx="4"/>
+            <text class="t-title" x="515" y="210" text-anchor="middle">key in flight</text>
+            <rect class="blk" x="430" y="260" width="170" height="50" rx="4"/>
+            <text class="t-title" x="515" y="290" text-anchor="middle">neither</text>
+
+            <path class="w" d="M600,45 H638" marker-end="url(#arr3)"/>
+            <path class="w" d="M600,125 H638" marker-end="url(#arr3)"/>
+            <path class="w" d="M600,205 H638" marker-end="url(#arr3)"/>
+            <path class="w" d="M600,285 H638" marker-end="url(#arr3)"/>
+
+            <rect class="blk" x="640" y="20" width="300" height="50" rx="4"/>
+            <text class="t-title" x="790" y="42" text-anchor="middle">ABORT</text>
+            <text class="t-small" x="790" y="60" text-anchor="middle">cache left unchanged</text>
+            <rect class="blk" x="640" y="100" width="300" height="50" rx="4"/>
+            <text class="t-title" x="790" y="122" text-anchor="middle">HIT</text>
+            <text class="t-small" x="790" y="140" text-anchor="middle">set reference bit, unlock: never waits on a fetch</text>
+            <rect class="blk" x="640" y="180" width="300" height="50" rx="4"/>
+            <text class="t-title" x="790" y="202" text-anchor="middle">COALESCED_WAIT, sleep on the record</text>
+            <text class="t-small" x="790" y="220" text-anchor="middle">then COALESCED_HIT, COALESCED_FAIL, or ABORT</text>
+            <rect class="new" x="640" y="260" width="300" height="50" rx="4"/>
+            <text class="t-title" x="790" y="282" text-anchor="middle">Fetcher: MISS, link in-flight record</text>
+            <text class="t-small" x="790" y="300" text-anchor="middle">split transaction around backing_fetch() (below)</text>
+          </svg>
+        </div>
+        <figcaption>The paths through <code>handle_get</code>. The highlighted steps, ticket-ordered entry and the fetcher path, are covered in detail below.</figcaption>
+      </figure>
+
+      <p>The fetcher splits its work into two locked phases with an unlocked gap between them, and the slow call to <code>backing_fetch()</code> happens in that gap:</p>
+      <figure class="wide">
+        <div class="diagram">
+          <svg viewBox="0 0 960 250" role="img" aria-labelledby="st-title st-desc" xmlns="http://www.w3.org/2000/svg">
+            <title id="st-title">Split transaction: what other threads can do while a fetch is in progress</title>
+            <desc id="st-desc">The fetcher holds the lock in phase 1 to record the miss, link the in-flight record, wait for a slot and start the fetch. It releases the lock during backing_fetch. Meanwhile another client gets a HIT on a cached key, and a third client asking for the same key waits on the in-flight record. In phase 2 the fetcher re-takes the lock, frees the slot, re-checks shutdown and the result, inserts the object and wakes the waiter, which reports COALESCED_HIT.</desc>
+            <defs>
+              <marker id="arr4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path class="ah" d="M0,0 L10,5 L0,10 z"/>
+              </marker>
+            </defs>
+            <text class="t-small" x="20" y="54">Fetcher</text>
+            <text class="t-small" x="20" y="70">GET K</text>
+            <rect class="new" x="130" y="35" width="240" height="50" rx="4"/>
+            <text class="t-title" x="250" y="57" text-anchor="middle">Phase 1 (locked)</text>
+            <text class="t-small" x="250" y="75" text-anchor="middle">MISS, link record, claim a fetch slot</text>
+            <rect class="gap" x="380" y="35" width="270" height="50" rx="4"/>
+            <text class="t-title" x="515" y="57" text-anchor="middle">backing_fetch(K)</text>
+            <text class="t-small" x="515" y="75" text-anchor="middle">lock released: slow I/O</text>
+            <rect class="new" x="660" y="35" width="280" height="50" rx="4"/>
+            <text class="t-title" x="800" y="57" text-anchor="middle">Phase 2 (locked)</text>
+            <text class="t-small" x="800" y="75" text-anchor="middle">free slot, re-check, insert, broadcast</text>
+
+            <text class="t-small" x="20" y="124">Client 2</text>
+            <text class="t-small" x="20" y="140">GET X (cached)</text>
+            <rect class="blk" x="440" y="105" width="150" height="44" rx="4"/>
+            <text class="t-title" x="515" y="132" text-anchor="middle">HIT X</text>
+
+            <text class="t-small" x="20" y="194">Client 3</text>
+            <text class="t-small" x="20" y="210">GET K</text>
+            <rect class="blk" x="390" y="175" width="150" height="44" rx="4"/>
+            <text class="t-title" x="465" y="202" text-anchor="middle">COALESCED_WAIT</text>
+            <path class="dash" d="M540,197 H798"/>
+            <text class="t-small" x="675" y="190" text-anchor="middle">asleep on done_cv</text>
+            <rect class="blk" x="800" y="175" width="140" height="44" rx="4"/>
+            <text class="t-title" x="870" y="202" text-anchor="middle">COALESCED_HIT</text>
+            <path class="w" d="M870,85 V173" marker-end="url(#arr4)"/>
+            <text class="t-small" x="876" y="140">broadcast</text>
+
+            <path class="w" d="M130,238 H938" marker-end="url(#arr4)"/>
+            <text class="t-small" x="130" y="232">time</text>
+          </svg>
+        </div>
+        <figcaption>While the fetcher is inside <code>backing_fetch()</code>, a hit on another key completes immediately, and a second request for the same key waits on the in-flight record instead of starting a duplicate fetch.</figcaption>
+      </figure>
+      <p>This is the fetcher's path through the lock, from waiting for a slot to giving it back:</p>
+<pre><code><span class="c">    /* Step 2: wait for a fetch slot. pthread_cond_wait releases sync-&gt;lock</span>
+<span class="c">     * while asleep (no hold-and-wait), and the loop rechecks the predicate</span>
+<span class="c">     * after every wakeup (Mesa semantics). */</span>
+    while (sync-&gt;active_fetches &gt;= cache-&gt;max_fetches &amp;&amp; !sync-&gt;shutdown)
+        pthread_cond_wait(&amp;sync-&gt;throttle_cv, &amp;sync-&gt;lock);
+
+    if (sync-&gt;shutdown) {
+<span class="c">        /* Never start the fetch. Publish ABORT so this key&#x27;s waiters</span>
+<span class="c">         * stop waiting too. */</span>
+        unlink_from_list(sync, rec);
+        rec-&gt;status = STATUS_ABORT;
+        pthread_cond_broadcast(&amp;rec-&gt;done_cv);
+        emit_abort(req, ev);
+        release_record(rec);
+        pthread_mutex_unlock(&amp;sync-&gt;lock);
+        return;
+    }
+
+<span class="c">    /* Step 3: claim the slot. */</span>
+    sync-&gt;active_fetches++;
+    cache-&gt;fetches++;
+    if (sync-&gt;active_fetches &gt; cache-&gt;peak_fetches)
+        cache-&gt;peak_fetches = sync-&gt;active_fetches;
+    output_event(ev, &quot;FETCH_START req=%zu client=%d key=%s active=%zu/%zu&quot;,
+                 ev-&gt;req_seq, ev-&gt;client_id, req-&gt;key,
+                 sync-&gt;active_fetches, cache-&gt;max_fetches);
+
+<span class="c">    /* Step 4: slow I/O with the lock released, so hits and other fetches</span>
+<span class="c">     * keep running. fetched_size and rc are private to this thread. */</span>
+    pthread_mutex_unlock(&amp;sync-&gt;lock);
+
+    size_t fetched_size = 0;
+    int rc = backing_fetch(req-&gt;key, &amp;fetched_size);
+
+    pthread_mutex_lock(&amp;sync-&gt;lock);
+
+<span class="c">    /* Step 5: give the slot back and wake ONE thread waiting for a slot.</span>
+<span class="c">     * Unlink the record so no new thread joins this finished fetch. */</span>
+    sync-&gt;active_fetches--;
+    pthread_cond_signal(&amp;sync-&gt;throttle_cv);
+    unlink_from_list(sync, rec);</code></pre>
+
+      <h2 id="decisions">Design decisions and tradeoffs</h2>
+      <p><strong>Never hold the lock across I/O.</strong> Everything done under <code>sync-&gt;lock</code> is a short in-memory update; <code>backing_fetch()</code> always runs with it released. One lock keeps the invariants simple: there's no lock ordering to get wrong. The cost is that all in-memory work is serialized, which is acceptable here because nothing slow ever happens while the lock is held.</p>
+      <p><strong>Link the in-flight record <em>before</em> waiting for a slot.</strong> If all <em>K</em> slots are busy, the fetcher has to wait. Because its record is already on the in-flight list, a second <code>GET</code> for the same key coalesces onto it even while the first is still queued, instead of lining up for a duplicate fetch.</p>
+      <p><strong>Throttle with a counter and a condition variable, not a semaphore.</strong> The fetcher waits for a slot while holding <code>sync-&gt;lock</code>. <code>pthread_cond_wait</code> releases the lock while asleep; <code>sem_wait</code> would sleep holding it, and that's a hold-and-wait deadlock, because the fetchers that own the slots need the lock to give them back. The condition-variable loop can also test <code>shutdown</code> in the same predicate.</p>
+      <p><strong>Signal one, broadcast all.</strong> A finished fetch frees exactly one slot and any waiter can use it, so the throttle gets <code>pthread_cond_signal</code>. A finished fetch lets <em>every</em> thread waiting on that key proceed, so its record gets <code>pthread_cond_broadcast</code>. Shutdown broadcasts everything.</p>
+      <p><strong>Reference-count the in-flight record.</strong> A waiter can't return from <code>pthread_cond_wait</code> until the fetcher unlocks, so the fetcher can't free the record when it broadcasts, or the waiter would read freed memory. The fetcher and every waiter each hold a reference, and whichever thread drops the count to zero frees it:</p>
+<pre><code>static void release_record(inflight_t *rec) {
+    if (--rec-&gt;ref_count == 0) {
+        pthread_cond_destroy(&amp;rec-&gt;done_cv);
+        free(rec);
+    }
+}</code></pre>
+      <p><strong>Make a PUT wait out an in-flight fetch.</strong> Otherwise an older fetch could finish after a newer <code>PUT</code> and insert a second entry for the same key. The wait is a loop: if that fetch failed, a new <code>GET</code> may already have started another fetch of the same key before the <code>PUT</code> got the lock back.</p>
+
+      <h2 id="verification">Verification</h2>
+      <p>The course provides a test oracle that checks safety and liveness properties across any valid thread schedule, plus a backing store that exits with an error the moment more than <em>K</em> threads fetch at once or two threads fetch the same key. Building with <code>-Wall -Wextra -Werror</code>:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Check</th><th>What it covers</th><th>Result</th></tr></thead>
+          <tbody>
+            <tr><td><code>make test</code></td><td>Functional, stampede, throttle, parallel-hit, failure, and shutdown checks</td><td>All passed</td></tr>
+            <tr><td><code>make test-stress</code></td><td>20 repeated high-contention runs at each of 2, 4, 8 threads × K = 1, 2, 4, with timing jitter</td><td>All passed</td></tr>
+            <tr><td><code>make test-helgrind</code></td><td>Data races and lock-order problems (Valgrind Helgrind)</td><td>0 errors on both traces</td></tr>
+            <tr><td><code>make test-valgrind</code></td><td>Leaks and use-after-free, including on shutdown (Valgrind Memcheck)</td><td>0 errors; all heap blocks freed</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Hits don't wait for fetches</h3>
+      <p>With four clients, a slow 80 ms fetch of <code>slow_obj</code> is in progress while six hits on <code>fast_obj</code> complete between its <code>FETCH_START</code> and <code>FETCH_DONE</code>:</p>
+<pre><code>PUT req=0 client=1 key=fast_obj size=100
+ALLOC req=0 client=1 key=fast_obj addr=24 size=100
+MISS req=1 client=2 key=slow_obj
+FETCH_START req=1 client=2 key=slow_obj active=1/2
+HIT req=2 client=3 key=fast_obj
+HIT req=3 client=0 key=fast_obj
+HIT req=4 client=1 key=fast_obj
+HIT req=5 client=3 key=fast_obj
+HIT req=6 client=0 key=fast_obj
+HIT req=7 client=1 key=fast_obj
+FETCH_DONE req=1 client=2 key=slow_obj size=200
+ALLOC req=1 client=2 key=slow_obj addr=152 size=200</code></pre>
+      <h3>Failures and rejections wake their waiters</h3>
+      <p>A fetch that fails, and an object too large to ever fit (2000 bytes in a 1024-byte pool), both release their coalesced waiters with <code>COALESCED_FAIL</code> instead of leaving them asleep:</p>
+<pre><code>MISS req=0 client=2 key=broken_key
+FETCH_START req=0 client=2 key=broken_key active=1/2
+COALESCED_WAIT req=1 client=1 key=broken_key
+COALESCED_WAIT req=2 client=3 key=broken_key
+MISS req=3 client=0 key=huge_key
+FETCH_START req=3 client=0 key=huge_key active=2/2
+FETCH_FAIL req=0 client=2 key=broken_key
+COALESCED_WAIT req=4 client=2 key=huge_key
+COALESCED_FAIL req=2 client=3 key=broken_key
+FETCH_DONE req=3 client=0 key=huge_key size=2000
+REJECT req=3 client=0 key=huge_key size=2000
+COALESCED_FAIL req=4 client=2 key=huge_key</code></pre>
+      <h3>Shutdown leaves no one stranded</h3>
+      <p>When <code>SHUTDOWN</code> arrives, one thread is waiting on a fetch, one is inside <code>backing_fetch()</code>, and one is waiting for a fetch slot. All three wake up, emit <code>ABORT</code>, and exit, and the cache keeps only the object that finished before shutdown:</p>
+<pre><code>MISS req=0 client=3 key=S1
+FETCH_START req=0 client=3 key=S1 active=1/2
+COALESCED_WAIT req=1 client=2 key=S1
+MISS req=2 client=1 key=S2
+FETCH_START req=2 client=1 key=S2 active=2/2
+MISS req=3 client=0 key=S3
+FETCH_DONE req=0 client=3 key=S1 size=150
+ALLOC req=0 client=3 key=S1 addr=24 size=150
+SHUTDOWN req=4 client=3
+ABORT req=3 client=0 key=S3
+ABORT req=1 client=2 key=S1
+ABORT req=2 client=1 key=S2
+STATS hits=0 coalesced_hits=0 misses=3 fetches=2 fetch_fails=0 peak_fetches=2/2 evictions=0 rejects=0 final_occupancy=150/1024</code></pre>
+
+      <h2 id="debugging">The bug ticket ordering fixes</h2>
+      <p>A pthread mutex isn't fair. A worker that unlocks and immediately takes its next request can grab the lock again before a sleeping thread wakes up. That means a <code>GET</code> that needs a slow fetch can be passed by every later hit, so the hits finish before the fetch even starts. The test that checks hits run <em>during</em> a fetch then fails, but only sometimes, depending on the schedule.</p>
+      <p>My fix gives every request a ticket. The dispatcher already numbers requests in trace order, so a request waits until every earlier request has entered:</p>
+<pre><code>static void wait_for_turn(cache_sync_t *sync, request_t *req) {
+    while (req-&gt;sequence != sync-&gt;next_seq &amp;&amp; !sync-&gt;shutdown)
+        pthread_cond_wait(&amp;sync-&gt;turn_cv, &amp;sync-&gt;lock);
+
+    if (!sync-&gt;shutdown) {
+        sync-&gt;next_seq++;
+        pthread_cond_broadcast(&amp;sync-&gt;turn_cv);
+    }
+}</code></pre>
+      <p>Only this first short step is ordered. A request that then waits for a slot or an in-flight key releases the lock, so later requests keep moving. To measure the effect, I disabled only <code>wait_for_turn</code> and reran the <code>parallel_hits</code> check:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Version</th><th><code>parallel_hits</code> check failed</th></tr></thead>
+          <tbody>
+            <tr><td>Ticket ordering disabled</td><td>14 of 400 runs (3.5%)</td></tr>
+            <tr><td><code>cache.c</code> as submitted</td><td>0 of 400 runs</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>A failing run without the ticket: client 2 keeps re-taking the lock and serves all six hits before request 1 even gets in to start its fetch.</p>
+<pre><code>PUT req=0 client=2 key=fast_obj size=100
+ALLOC req=0 client=2 key=fast_obj addr=24 size=100
+HIT req=2 client=2 key=fast_obj
+HIT req=3 client=2 key=fast_obj
+HIT req=4 client=2 key=fast_obj
+HIT req=5 client=2 key=fast_obj
+HIT req=6 client=2 key=fast_obj
+HIT req=7 client=2 key=fast_obj
+MISS req=1 client=1 key=slow_obj
+FETCH_START req=1 client=1 key=slow_obj active=1/2
+FETCH_DONE req=1 client=1 key=slow_obj size=200</code></pre>
+
+      <h3>Other edge cases handled</h3>
+      <ul>
+        <li><strong>Evicted before the waiter wakes.</strong> By the time a coalesced waiter re-takes the lock, other fetches may already have evicted the object. The waiter looks the key up again and sets the reference bit only if it's still there.</li>
+        <li><strong>Shutdown while queued for a slot.</strong> The fetcher never starts the fetch, marks its record aborted, and wakes that key's waiters so they abort too.</li>
+        <li><strong>Shutdown during the fetch.</strong> After re-taking the lock, the fetcher re-checks <code>shutdown</code> before touching the cache, so nothing is inserted after shutdown.</li>
+        <li><strong>Retry after failure.</strong> A failed fetch unlinks its record, so a later <code>GET</code> for the same key starts a fresh fetch.</li>
+      </ul>
+
+      <h2 id="next">Limitations and next steps</h2>
+      <ul>
+        <li><strong>One lock for everything.</strong> All in-memory work is serialized. That's fine at this program's limit of 16 client threads with short critical sections, but at higher core counts the lock would become the bottleneck. Finer-grained locking, for example per hash bucket, would help, but the pool and eviction state are global, so it needs a careful lock order.</li>
+        <li><strong>Linear in-flight list.</strong> Finding a key's record scans the list. Only a handful of keys are in flight at once, so this is cheap, but a hash table keyed by name would scale better.</li>
+        <li><strong>Ordered entry has a cost.</strong> The ticket makes every request's first step wait for all earlier requests to enter, trading some raw throughput for fairness and trace order.</li>
+      </ul>
+
+      <div class="links">
+        <a class="button" href="https://github.com/JagmeetSingh24/concurrent-fetch-cache">Code on GitHub</a>
+        <a class="button" href="../index.html">Back to all projects</a>
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    Jagmeet Singh · Computer Engineering, Sacramento State
+  </footer>
+</body>
+</html>

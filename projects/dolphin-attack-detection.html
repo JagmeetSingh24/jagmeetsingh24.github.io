@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Detecting an Inaudible Voice-Command Attack | Jagmeet Singh</title>
+  <meta name="description" content="Reproducing the DolphinAttack with an ultrasonic speaker and microphone, then separating the ultrasonic attack signal from normal speech with a passive RC high-pass filter.">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav aria-label="Site">
+      <a class="home" href="../index.html">Jagmeet Singh</a>
+      <a href="../index.html#projects">Projects</a>
+      <a href="https://github.com/JagmeetSingh24">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <h1>Detecting an inaudible voice-command attack with a high-pass filter</h1>
+      <p class="lede">I reproduced the DolphinAttack on the bench with an ultrasonic speaker and a microphone, then built a passive RC high-pass filter that separates the ultrasonic attack signal from normal speech.</p>
+
+      <dl class="facts">
+        <div><dt>Role</dt><dd>Solo. The lab provided the attack setup; I designed the filter and the countermeasure and wrote the MATLAB model</dd></div>
+        <div><dt>Program</dt><dd>CURE lab, Computer Engineering, Fall 2025</dd></div>
+        <div><dt>Tools</dt><dd>Ultrasonic speaker, microphone, Keysight oscilloscope (FFT), RC filter, MATLAB</dd></div>
+        <div><dt>Result</dt><dd>Filter isolates the ultrasonic band; the speaker-based countermeasure was too weak to work</dd></div>
+      </dl>
+
+      <div class="links">
+        <a class="button" href="https://github.com/JagmeetSingh24/dolphin-attack-detection">Code and files on GitHub</a>
+        <a class="button" href="#results">See the measurements</a>
+      </div>
+
+      <h2 id="problem">The problem</h2>
+      <p>Voice assistants act on anything their microphone hears. Researchers showed that an attacker can hide a voice command on an ultrasonic carrier above 20 kHz: people can't hear it, but the nonlinear behavior of the microphone demodulates it back into the audio band, where the device processes it like a real command (<a href="https://arxiv.org/abs/1708.09537">Zhang et al., "DolphinAttack: Inaudible Voice Commands," ACM CCS 2017</a>). Because the attack is silent, the owner never knows it happened.</p>
+      <p>My goals in this lab were to:</p>
+      <ol>
+        <li>Simulate the attack with an ultrasonic speaker and a microphone, and look at it in the frequency (FFT) domain.</li>
+        <li>Design a passive high-pass filter that separates the ultrasonic part of the signal from normal speech.</li>
+        <li>Use that high-frequency signal as an alarm: a way for a device to detect, or interrupt, an incoming inaudible command.</li>
+      </ol>
+      <p>I did this lab on my own. The lab provided the attack setup (the ultrasonic speaker driving the microphone); the high-pass filter, the countermeasure, and the MATLAB model of the spectrum are my work.</p>
+
+      <h2 id="setup">How I set it up</h2>
+      <figure class="wide">
+        <div class="diagram">
+          <svg viewBox="0 0 960 300" role="img" aria-labelledby="sc-title sc-desc" xmlns="http://www.w3.org/2000/svg">
+            <title id="sc-title">Bench signal chain for the attack simulation, filter, and countermeasure</title>
+            <desc id="sc-desc">A 30 kHz carrier amplitude-modulated by a 5 kHz tone drives an ultrasonic speaker. The sound reaches a microphone, whose output goes to an oscilloscope FFT. The microphone output also goes through an RC high-pass filter with a cutoff near 10.6 kHz, whose output goes to the oscilloscope and to a second speaker meant to interfere with the microphone. That output was only 6.4 mV RMS, too weak to interfere.</desc>
+            <defs>
+              <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path class="ah" d="M0,0 L10,5 L0,10 z"/>
+              </marker>
+            </defs>
+
+            <rect class="blk" x="20" y="55" width="190" height="70" rx="4"/>
+            <text class="t-title" x="115" y="83" text-anchor="middle">Signal source</text>
+            <text class="t-small" x="115" y="103" text-anchor="middle">30 kHz carrier, AM by 5 kHz</text>
+
+            <rect class="blk" x="250" y="55" width="150" height="70" rx="4"/>
+            <text class="t-title" x="325" y="83" text-anchor="middle">Ultrasonic</text>
+            <text class="t-title" x="325" y="101" text-anchor="middle">speaker</text>
+
+            <rect class="blk" x="460" y="55" width="150" height="70" rx="4"/>
+            <text class="t-title" x="535" y="83" text-anchor="middle">Microphone</text>
+            <text class="t-small" x="535" y="103" text-anchor="middle">demodulates 5 kHz</text>
+
+            <rect class="blk" x="670" y="55" width="270" height="70" rx="4"/>
+            <text class="t-title" x="805" y="83" text-anchor="middle">Oscilloscope FFT (Part 1)</text>
+            <text class="t-small" x="805" y="103" text-anchor="middle">5 kHz + peaks at 25, 30, 35 kHz</text>
+
+            <path class="w" d="M210,90 H248" marker-end="url(#arr2)"/>
+            <path class="w" d="M400,90 H458" marker-end="url(#arr2)"/>
+            <text class="t-small" x="430" y="80" text-anchor="middle">air</text>
+            <path class="w" d="M610,90 H668" marker-end="url(#arr2)"/>
+
+            <rect class="new" x="460" y="195" width="150" height="70" rx="4"/>
+            <text class="t-title" x="535" y="223" text-anchor="middle">RC high-pass</text>
+            <text class="t-small" x="535" y="243" text-anchor="middle">cutoff ≈ 10.6 kHz</text>
+            <path class="w" d="M580,125 V193" marker-end="url(#arr2)"/>
+
+            <rect class="blk" x="670" y="195" width="270" height="70" rx="4"/>
+            <text class="t-title" x="805" y="223" text-anchor="middle">Oscilloscope FFT (Part 2)</text>
+            <text class="t-small" x="805" y="243" text-anchor="middle">ultrasonic band passes, speech rejected</text>
+            <path class="w" d="M610,230 H668" marker-end="url(#arr2)"/>
+
+            <rect class="new" x="250" y="195" width="150" height="70" rx="4"/>
+            <text class="t-title" x="325" y="223" text-anchor="middle">Second speaker</text>
+            <text class="t-small" x="325" y="243" text-anchor="middle">Part 3 countermeasure</text>
+            <path class="w" d="M460,230 H402" marker-end="url(#arr2)"/>
+
+            <path class="dash" d="M380,195 V155 H500 V127" marker-end="url(#arr2)"/>
+            <text class="t-small" x="300" y="150" text-anchor="middle">meant to disrupt the mic:</text>
+            <text class="t-small" x="300" y="166" text-anchor="middle">only 6.4 mV RMS</text>
+          </svg>
+        </div>
+        <figcaption>Bench signal chain for the three parts of the lab. The highlighted blocks are what I designed: the high-pass filter and the countermeasure. The lab provided the attack setup.</figcaption>
+      </figure>
+
+      <h3>Part 1: Simulating the attack</h3>
+      <p>Using the attack setup the lab provided, I amplitude-modulated a 30 kHz carrier with a 5 kHz tone and played it through the ultrasonic speaker toward the microphone. Amplitude modulation puts energy at the carrier and at one sideband on each side of it:</p>
+<pre><code>f<sub>sidebands</sub> = f<sub>carrier</sub> ± f<sub>tone</sub>
+f<sub>sidebands</sub> = 30 kHz ± 5 kHz = 25 kHz and 35 kHz</code></pre>
+      <p>The microphone's output showed exactly that: a 5 kHz baseband component plus three peaks in the 30 kHz range. The 5 kHz component is the attack working: the microphone's nonlinearity turned an inaudible ultrasonic signal back into an in-band tone that the device would process.</p>
+      <h3>Modeling the spectrum in MATLAB</h3>
+      <p>To check what the microphone output should look like in the FFT domain, I wrote a MATLAB model, <code>DolphinAttack.m</code>. It builds the 30 kHz AM signal plus the demodulated 5 kHz component and plots their single-sided FFT in dB:</p>
+<pre><code>fm = 5e3;                   <span class="c">% Baseband (modulating) frequency: 5 kHz</span>
+fc = 30e3;                  <span class="c">% Ultrasonic carrier frequency: 30 kHz</span>
+
+<span class="c">%% 2. Generate Signal (Baseband + Ultrasonic AM Carrier &amp; Sidebands)</span>
+<span class="c">% AM signal with modulation index m = 2 yields equal-amplitude peaks at</span>
+<span class="c">% fc - fm (25 kHz), fc (30 kHz), and fc + fm (35 kHz)</span>
+<span class="hl">m = 2;</span>
+s_ultrasonic = (1 + m * cos(2*pi*fm*t)) .* sin(2*pi*fc*t);
+
+<span class="c">% Demodulated 5 kHz baseband component (~ -3 dB relative to 0 dB peaks)</span>
+s_baseband = <span class="hl">0.707</span> * sin(2*pi*fm*t);
+
+<span class="c">% Combined microphone output</span>
+y = s_baseband + s_ultrasonic;</code></pre>
+      <p>Expanding the AM term shows where the three ultrasonic peaks come from (here f<sub>c</sub> is the carrier, as in the script):</p>
+<pre><code>(1 + m·cos 2πf<sub>m</sub>t)·sin 2πf<sub>c</sub>t = sin 2πf<sub>c</sub>t + (m/2)·[sin 2π(f<sub>c</sub> + f<sub>m</sub>)t + sin 2π(f<sub>c</sub> − f<sub>m</sub>)t]
+m = 2  →  each sideband amplitude = m/2 = 1, the same as the carrier</code></pre>
+      <p>So a modulation index of 2 makes the carrier and both sidebands the same height, and the baseband amplitude of 0.707 places the 5 kHz peak about 3 dB below them (20·log<sub>10</sub>(0.707) ≈ −3 dB). The script samples at 100 kHz, which puts the Nyquist frequency at 50 kHz, above the 35 kHz sideband.</p>
+      <figure>
+        <img class="shot narrow-img" src="../images/dolphin/fft-5-25-30-35khz.png" width="562" height="824" loading="lazy" alt="FFT magnitude plot with peaks at 5 kHz and at 25, 30, and 35 kHz">
+        <figcaption>The modeled spectrum: the demodulated 5 kHz component, plus the 30 kHz carrier and its sidebands at 25 and 35 kHz.</figcaption>
+      </figure>
+
+      <h3>Part 2: Designing the high-pass filter</h3>
+      <p>To pull the ultrasonic part out of the microphone signal, I fed the microphone output into a first-order passive RC high-pass filter: the signal goes through a series capacitor, a resistor from that node to ground, and the output goes to the oscilloscope.</p>
+      <figure>
+        <div class="diagram small">
+          <svg viewBox="0 0 520 210" role="img" aria-labelledby="hp-title" xmlns="http://www.w3.org/2000/svg">
+            <title id="hp-title">RC high-pass filter: 680 pF series capacitor, 22 kilohm resistor to ground</title>
+            <circle class="sch" cx="40" cy="60" r="5"/>
+            <text class="t-small" x="40" y="40" text-anchor="middle">from mic</text>
+            <path class="sch" d="M45,60 H160"/>
+            <path class="sch" d="M160,35 V85 M174,35 V85"/>
+            <text class="t-title" x="167" y="25" text-anchor="middle">C = 680 pF</text>
+            <path class="sch" d="M174,60 H440"/>
+            <circle cx="290" cy="60" r="4" style="fill: var(--text)"/>
+            <circle class="sch" cx="445" cy="60" r="5"/>
+            <text class="t-small" x="445" y="40" text-anchor="middle">to scope</text>
+            <path class="sch" d="M290,60 V90 l-10,6 l20,10 l-20,10 l20,10 l-20,10 l20,10 l-10,6 V180"/>
+            <text class="t-title" x="315" y="140">R = 22 kΩ</text>
+            <path class="sch" d="M270,180 H310 M278,188 H302 M286,196 H294"/>
+          </svg>
+        </div>
+        <figcaption>The filter: series capacitor, resistor to ground, output taken across the resistor.</figcaption>
+      </figure>
+      <p>With a 680 pF capacitor and a 22 kΩ resistor, the cutoff frequency is:</p>
+<pre><code>f<sub>cutoff</sub> = 1 / (2πRC)
+f<sub>cutoff</sub> = 1 / (2π × 22 kΩ × 680 pF) = 1 / (2π × 1.496 × 10⁻⁵ s) ≈ 10.6 kHz</code></pre>
+      <p>That puts the cutoff between the speech band and the 25–35 kHz attack band. For a first-order high-pass filter, the gain at any frequency is:</p>
+<pre><code>|H(f)| = (f / f<sub>cutoff</sub>) / √(1 + (f / f<sub>cutoff</sub>)²)</code></pre>
+      <p>Plugging in the frequencies that matter here:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Frequency</th><th>What it is</th><th>|H(f)|</th><th>Gain</th></tr></thead>
+          <tbody>
+            <tr><td>1 kHz</td><td>Normal speech</td><td>0.094</td><td>−20.6 dB</td></tr>
+            <tr><td>5 kHz</td><td>Demodulated attack tone</td><td>0.425</td><td>−7.4 dB</td></tr>
+            <tr><td>25 kHz</td><td>Lower sideband</td><td>0.920</td><td>−0.7 dB</td></tr>
+            <tr><td>30 kHz</td><td>Carrier</td><td>0.942</td><td>−0.5 dB</td></tr>
+            <tr><td>35 kHz</td><td>Upper sideband</td><td>0.957</td><td>−0.4 dB</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The ultrasonic components pass with under 1 dB of loss, while speech at 1 kHz is cut by about 20 dB. The tradeoff of a single RC stage is its gentle 20 dB-per-decade slope: the 5 kHz tone is only about 7 dB down. And because the filter is passive, it can only remove signal, never add any, which turned out to matter in Part 3.</p>
+
+      <h3>Part 3: A countermeasure attempt</h3>
+      <p>My idea was to use the filtered ultrasonic signal as the trigger for a defense. I connected the filter's output to a second speaker aimed at the microphone, so that it would disturb the microphone and interrupt the command only while ultrasonic energy was present.</p>
+      <div class="photo-row">
+        <figure>
+          <img class="shot" src="../images/dolphin/hpf-breadboard.jpg" width="506" height="675" loading="lazy" alt="Breadboard with the microphone module, RC high-pass filter, ultrasonic speaker, and oscilloscope probe">
+          <figcaption>Part 2: microphone module and RC high-pass filter on the breadboard.</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" src="../images/dolphin/countermeasure-setup.jpg" width="346" height="462" loading="lazy" alt="Breadboard with the microphone module, filter, and two speakers for the countermeasure attempt">
+          <figcaption>Part 3: the second speaker added for the countermeasure.</figcaption>
+        </figure>
+      </div>
+
+      <h2 id="results">Results</h2>
+      <p><strong>The filter worked as a detector.</strong> When I tested the circuit, it responded strongly to the high-frequency signal but ignored normal speech, so it could tell when ultrasonic energy was present. The oscilloscope's FFT confirmed that the filter separated the ultrasonic part of the signal from the rest:</p>
+      <figure>
+        <img class="shot" src="../images/dolphin/scope-fft-after-hpf.jpg" width="800" height="503" loading="lazy" alt="Keysight oscilloscope FFT capture with cursors at 30.0 kHz and 35.1 kHz showing peaks in the ultrasonic band">
+        <figcaption>Oscilloscope FFT of the filtered signal. The cursors sit at 30.0 kHz (carrier) and 35.1 kHz (upper sideband); their 5.1 kHz spacing matches the 5 kHz modulating tone.</figcaption>
+      </figure>
+      <p><strong>The countermeasure did not work.</strong> The filter's output measured only <strong>6.4 mV RMS</strong>. Next to the attack signal reaching the microphone, that was far too weak to drive the second speaker hard enough to have any effect. The root cause is the passive design: an RC network has no gain, so on its own it can detect the attack but can't power anything to fight it.</p>
+
+      <h2 id="next">What I learned and what I'd do next</h2>
+      <ul>
+        <li><strong>Why the attack works.</strong> The microphone's nonlinear behavior demodulates the 5 kHz signal riding on the 30 kHz carrier, so the device receives a command that no person in the room can hear.</li>
+        <li><strong>Detection is easy; disruption needs gain.</strong> A simple passive filter is enough to flag ultrasonic energy, but any countermeasure has to amplify that signal first. Next I would add an op-amp stage after the filter, or use a digital down-converter, either to disrupt the attack or to shift it down so that it becomes audible to the people nearby.</li>
+        <li><strong>Limitation.</strong> I ran out of lab time before building a complete defense. With more time, my goal would be to process the filter's output to reliably detect or disrupt the attack.</li>
+      </ul>
+
+      <div class="links">
+        <a class="button" href="https://github.com/JagmeetSingh24/dolphin-attack-detection">Code and files on GitHub</a>
+        <a class="button" href="../index.html">Back to all projects</a>
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    Jagmeet Singh · Computer Engineering, Sacramento State
+  </footer>
+</body>
+</html>

@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Accumulator CPU with Hardware Divide and Remainder | Jagmeet Singh</title>
+  <meta name="description" content="A 16-bit-instruction accumulator CPU built in Logisim with a two-pass Python assembler, extended with hardware div and mod instructions to print multi-digit numbers as ASCII text.">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav aria-label="Site">
+      <a class="home" href="../index.html">Jagmeet Singh</a>
+      <a href="../index.html#projects">Projects</a>
+      <a href="https://github.com/JagmeetSingh24">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <h1>An accumulator CPU with hardware divide and remainder</h1>
+      <p class="lede">I built a CPU in Logisim, wrote its assembler in Python, and extended both the hardware and the instruction set so the processor can turn numbers into decimal text.</p>
+
+      <dl class="facts">
+        <div><dt>Role</dt><dd>Solo: circuit, instruction set, assembler, program</dd></div>
+        <div><dt>Course</dt><dd>CPE 142, Sacramento State</dd></div>
+        <div><dt>Tools</dt><dd>Logisim-evolution, Python 3</dd></div>
+        <div><dt>Result</dt><dd>All four required tasks run on the simulated CPU; verified by the instructor</dd></div>
+      </dl>
+
+      <div class="links">
+        <a class="button" href="https://github.com/JagmeetSingh24/logisim-accumulator-cpu">Code on GitHub</a>
+        <a class="button" href="#verification">See the output</a>
+      </div>
+
+      <h2 id="problem">The problem</h2>
+      <p>Starting from a basic accumulator-based CPU, I upgraded both the hardware datapath and the instruction set to handle memory storage, multi-digit integer decomposition, and ASCII text output. The finished processor uses 16-bit instructions and has an ALU, an eight-register file (R0–R7), an opcode decoder, global data RAM, instruction ROM, and a TTY display. It has to run four tasks end to end:</p>
+      <ol>
+        <li><strong>Static string output.</strong> Print my first name once, then print my last name eight times in a loop.</li>
+        <li><strong>Fibonacci and data memory.</strong> Compute the first eight Fibonacci numbers (0, 1, 1, 2, 3, 5, 8, 13) inside that loop, <code>store</code> each one to data RAM, then <code>load</code> them back in a second loop.</li>
+        <li><strong>Multi-digit output.</strong> Split each value into tens and ones digits and convert each digit to ASCII by adding 48.</li>
+        <li><strong>Leading-zero suppression.</strong> Print single-digit values as <code>5</code>, not <code>05</code>.</li>
+      </ol>
+      <p>Task 3 is the hard one. Printing <code>13</code> takes two characters, and the CPU had no way to split a number into digits: there was no divide or remainder in the hardware or in the instruction set. Adding them meant changing the datapath, the instruction encoding, and the assembler together. On top of that, opcode 7 was the last free opcode, and the program needs all eight registers.</p>
+      <p>I designed and built everything on this page myself (the circuit, the instruction encoding, the assembler, and the program); no starter code was provided.</p>
+
+      <h2 id="architecture">Architecture</h2>
+      <figure class="wide">
+        <div class="diagram">
+          <svg viewBox="0 0 960 570" role="img" aria-labelledby="dp-title dp-desc" xmlns="http://www.w3.org/2000/svg">
+            <title id="dp-title">CPU datapath with the divide and remainder additions</title>
+            <desc id="dp-desc">The program counter addresses the instruction ROM, whose fields drive the opcode decoder, the register file, and the immediate bus. The ALU and global data RAM feed a 2-to-1 mux, which feeds input 00 of a new 4-to-1 math mux. A new divider takes its dividend from the accumulator and its divisor from the immediate field and sends its quotient and remainder to the math mux. The math mux output goes to the accumulator, whose write enable comes from a 4-input OR gate. The accumulator output feeds the divider, data RAM, the TTY, and the branch comparator.</desc>
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path class="ah" d="M0,0 L10,5 L0,10 z"/>
+              </marker>
+            </defs>
+
+            <!-- Top row: fetch and decode -->
+            <rect class="blk" x="20" y="40" width="100" height="50" rx="4"/>
+            <text class="t-title" x="70" y="70" text-anchor="middle">PC</text>
+
+            <rect class="blk" x="160" y="30" width="150" height="70" rx="4"/>
+            <text class="t-title" x="235" y="60" text-anchor="middle">Instruction ROM</text>
+            <text class="t-small" x="235" y="80" text-anchor="middle">16-bit words</text>
+
+            <rect class="blk" x="350" y="20" width="215" height="112" rx="4"/>
+            <text class="t-title" x="362" y="42">Instruction fields</text>
+            <text class="t-small" x="362" y="64">[2:0] opcode</text>
+            <text class="t-small" x="362" y="82">[7:3] register, bit 7 = div/mod flag</text>
+            <text class="t-small" x="362" y="100">[15:8] immediate / branch offset</text>
+            <text class="t-small" x="362" y="118">bit 15 = TTY prints ACC</text>
+
+            <rect class="blk" x="610" y="30" width="150" height="70" rx="4"/>
+            <text class="t-title" x="685" y="60" text-anchor="middle">Opcode Decoder</text>
+            <text class="t-small" x="685" y="80" text-anchor="middle">outputs 0–7</text>
+
+            <rect class="blk" x="810" y="30" width="130" height="70" rx="4"/>
+            <text class="t-title" x="875" y="60" text-anchor="middle">TTY</text>
+            <text class="t-small" x="875" y="80" text-anchor="middle">immediate or ACC</text>
+
+            <path class="w" d="M120,65 H158" marker-end="url(#arr)"/>
+            <path class="w" d="M310,65 H348" marker-end="url(#arr)"/>
+            <path class="w" d="M565,65 H608" marker-end="url(#arr)"/>
+            <path class="w" d="M760,65 H808" marker-end="url(#arr)"/>
+
+            <!-- Middle row -->
+            <rect class="blk" x="20" y="190" width="120" height="60" rx="4"/>
+            <text class="t-title" x="80" y="215" text-anchor="middle">Branch</text>
+            <text class="t-small" x="80" y="235" text-anchor="middle">taken if ACC ≠ r</text>
+            <path class="w" d="M70,190 V92" marker-end="url(#arr)"/>
+
+            <rect class="blk" x="170" y="190" width="140" height="60" rx="4"/>
+            <text class="t-title" x="240" y="215" text-anchor="middle">Register File</text>
+            <text class="t-small" x="240" y="235" text-anchor="middle">R0–R7</text>
+            <path class="w" d="M400,132 V160 H240 V188" marker-end="url(#arr)"/>
+            <text class="t-small" x="408" y="152">register</text>
+            <path class="w" d="M170,220 H142" marker-end="url(#arr)"/>
+
+            <rect class="blk" x="360" y="190" width="120" height="60" rx="4"/>
+            <text class="t-title" x="420" y="215" text-anchor="middle">ALU</text>
+            <text class="t-small" x="420" y="235" text-anchor="middle">r + imm, ACC + r</text>
+            <path class="w" d="M310,220 H358" marker-end="url(#arr)"/>
+
+            <rect class="blk" x="354" y="300" width="132" height="70" rx="4"/>
+            <text class="t-title" x="420" y="330" text-anchor="middle">Global Data RAM</text>
+            <text class="t-small" x="420" y="350" text-anchor="middle">store / load</text>
+            <path class="w" d="M320,320 H352" marker-end="url(#arr)"/>
+            <text class="t-small" x="315" y="324" text-anchor="end">address</text>
+
+            <polygon class="blk" points="540,200 578,220 578,340 540,360"/>
+            <text class="t-title" x="559" y="284" text-anchor="middle">2:1</text>
+            <path class="w" d="M480,220 H538" marker-end="url(#arr)"/>
+            <path class="w" d="M486,335 H538" marker-end="url(#arr)"/>
+            <text class="t-small" x="559" y="190" text-anchor="middle">ALU/RAM mux</text>
+
+            <!-- New hardware -->
+            <polygon class="new" points="650,190 702,216 702,414 650,440"/>
+            <text class="t-title" x="676" y="312" text-anchor="middle">4:1</text>
+            <text class="t-small" x="676" y="330" text-anchor="middle">math</text>
+            <text class="t-small" x="676" y="344" text-anchor="middle">mux</text>
+            <path class="w" d="M578,280 H610 V235 H648" marker-end="url(#arr)"/>
+            <path class="w" d="M675,472 V430" marker-end="url(#arr)"/>
+            <text class="t-small" x="675" y="492" text-anchor="middle">select: decoder 7 + bit 7</text>
+
+            <rect class="new" x="470" y="410" width="130" height="75" rx="4"/>
+            <text class="t-title" x="535" y="440" text-anchor="middle">Divider</text>
+            <text class="t-small" x="535" y="460" text-anchor="middle">quotient, remainder</text>
+            <path class="w" d="M560,388 V408" marker-end="url(#arr)"/>
+            <text class="t-small" x="560" y="382" text-anchor="middle">divisor (imm)</text>
+            <path class="w" d="M600,428 H625 V330 H648" marker-end="url(#arr)"/>
+            <text class="t-small" x="606" y="422">Q</text>
+            <path class="w" d="M600,466 H636 V400 H648" marker-end="url(#arr)"/>
+            <text class="t-small" x="606" y="460">R</text>
+
+            <rect class="new" x="760" y="190" width="130" height="50" rx="4"/>
+            <text class="t-title" x="825" y="212" text-anchor="middle">4-input OR</text>
+            <text class="t-small" x="825" y="230" text-anchor="middle">ACC write enable</text>
+            <path class="w" d="M825,160 V188" marker-end="url(#arr)"/>
+            <text class="t-small" x="825" y="154" text-anchor="middle">decoder outputs</text>
+            <path class="w" d="M825,240 V278" marker-end="url(#arr)"/>
+
+            <rect class="blk" x="760" y="280" width="130" height="70" rx="4"/>
+            <text class="t-title" x="825" y="310" text-anchor="middle">Accumulator</text>
+            <text class="t-small" x="825" y="330" text-anchor="middle">ACC</text>
+            <path class="w" d="M702,315 H758" marker-end="url(#arr)"/>
+
+            <!-- Accumulator bus -->
+            <path class="bus" d="M825,350 V520 H80"/>
+            <path class="w" d="M80,520 V252" marker-end="url(#arr)"/>
+            <path class="w" d="M380,520 V372" marker-end="url(#arr)"/>
+            <text class="t-small" x="386" y="395">data in</text>
+            <path class="w" d="M535,520 V487" marker-end="url(#arr)"/>
+            <text class="t-small" x="541" y="505">dividend</text>
+            <path class="w" d="M890,315 H915 V102" marker-end="url(#arr)"/>
+            <text class="t-small" x="760" y="540">accumulator output</text>
+
+            <!-- Legend -->
+            <rect class="new" x="20" y="546" width="14" height="14" rx="2"/>
+            <text class="t-small" x="42" y="558">added for div/mod: divider, 4:1 math mux, 4-input OR</text>
+          </svg>
+        </div>
+        <figcaption>Datapath, simplified. Highlighted blocks are the three hardware changes for <code>div</code> and <code>mod</code>.</figcaption>
+      </figure>
+
+      <h3>Three hardware changes</h3>
+      <ul>
+        <li><strong>Divider unit</strong> placed next to the ALU and matched to the CPU's data width. The dividend comes straight from the accumulator's output bus, and the divisor comes from the instruction's immediate bus (10 for decimal digits). It outputs a quotient and a remainder.</li>
+        <li><strong>4-to-1 math multiplexer</strong> in front of the accumulator's data input. Input 00 carries the original 2-to-1 ALU/RAM mux output (<code>addi</code>, <code>add</code>, <code>load</code>); the other inputs carry the divider's quotient (<code>div</code>) and remainder (<code>mod</code>).</li>
+        <li><strong>Accumulator write enable</strong> widened from a 3-input to a 4-input OR gate, so the accumulator also latches <code>div</code> and <code>mod</code> results.</li>
+      </ul>
+
+      <h3>Design decisions</h3>
+      <p><strong>div and mod share one opcode.</strong> The opcode field is 3 bits, and opcode 7 was the only one left. Rather than widening the opcode field, I gave both instructions opcode 7 and used bit 7 of the register field as a mode flag: 0 for quotient, 1 for remainder. <code>div</code> and <code>mod</code> never name a register, so those bits were free. The tradeoff is that both can only divide the accumulator by an immediate.</p>
+      <p><strong>Dividend from the accumulator, divisor from the immediate.</strong> Every register already has a fixed job in the program (table below), so taking the divisor from the instruction itself avoids spending a register on the constant 10. Taking the dividend from the accumulator keeps <code>div</code> and <code>mod</code> consistent with the rest of this accumulator design, where results always land in ACC.</p>
+      <p><strong>Decoder output 7 gates the mux select.</strong> The math mux select comes from decoder output 7 paired with instruction bit 7. Decoder output 7 is only high while opcode 7 runs, and every other instruction has bit 7 = 0 (register numbers only go up to 7), so every other instruction leaves the select at 00 and the accumulator sees the normal ALU/RAM path. Bit 7 picks quotient or remainder only during <code>div</code>/<code>mod</code>.</p>
+      <p><strong>Register budget.</strong> The CPU has no constant registers and no stack, so I assigned every register a single role for the whole program:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Register</th><th>Role</th><th>Value</th></tr></thead>
+          <tbody>
+            <tr><td>R0</td><td>Fibonacci F(n−2), the current value</td><td>starts at 0</td></tr>
+            <tr><td>R1</td><td>Fibonacci F(n−1), the next value</td><td>starts at 1</td></tr>
+            <tr><td>R2</td><td>Loop counter</td><td>0 → 8</td></tr>
+            <tr><td>R3</td><td>Scratch: Fibonacci sum, and a copy of the value before <code>div</code></td><td>varies</td></tr>
+            <tr><td>R4</td><td>ASCII offset for <code>'0'</code></td><td>48</td></tr>
+            <tr><td>R5</td><td>Data RAM address pointer</td><td>0 → 7</td></tr>
+            <tr><td>R6</td><td>Loop bound</td><td>8</td></tr>
+            <tr><td>R7</td><td>Software zero register, for immediate loads and zero checks</td><td>0</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Instruction set</h3>
+      <p>Each instruction is one 16-bit word: bits [2:0] are the opcode, bits [7:3] hold the register index and the sub-operation flag, and bits [15:8] hold an immediate or a signed 8-bit PC-relative branch offset. For <code>ttyreg</code>, bit 15 switches the TTY input from the immediate bus to the accumulator.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Mnemonic</th><th>Opcode</th><th>Example</th><th>Operation</th></tr></thead>
+          <tbody>
+            <tr><td><code>load r imm</code></td><td>0</td><td><code>0028</code> (<code>load 5 0</code>)</td><td>Read data RAM at the address in r into ACC</td></tr>
+            <tr><td><code>addi r imm</code></td><td>1</td><td><code>0839</code> (<code>addi 7 8</code>)</td><td>ACC = r + imm</td></tr>
+            <tr><td><code>tty imm</code></td><td>2</td><td><code>4a02</code> (<code>tty 74</code>)</td><td>Print the immediate as ASCII</td></tr>
+            <tr><td><code>ttyreg</code></td><td>2</td><td><code>8002</code></td><td>Print ACC as ASCII (bit 15 set)</td></tr>
+            <tr><td><code>add r</code></td><td>3</td><td><code>0003</code> (<code>add 0</code>)</td><td>ACC = ACC + r</td></tr>
+            <tr><td><code>copy r</code></td><td>4</td><td><code>001c</code> (<code>copy 3</code>)</td><td>r = ACC</td></tr>
+            <tr><td><code>bnq r lbl</code></td><td>5</td><td><code>ee35</code></td><td>Branch by offset if ACC ≠ r</td></tr>
+            <tr><td><code>store r imm</code></td><td>6</td><td><code>002e</code> (<code>store 5 0</code>)</td><td>Write ACC to data RAM at the address in r</td></tr>
+            <tr><td><code>div imm</code></td><td>7</td><td><code>0a07</code> (<code>div 10</code>)</td><td>ACC = ACC / imm (bit 7 = 0)</td></tr>
+            <tr><td><code>mod imm</code></td><td>7</td><td><code>0a87</code> (<code>mod 10</code>)</td><td>ACC = ACC % imm (bit 7 = 1)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="software">Software: the program and the assembler</h2>
+      <h3>Program flow</h3>
+      <ol>
+        <li><strong>Setup and first name.</strong> Initialize R7 = 0, R6 = 8, R0 = 0, R1 = 1, R2 = 0, R5 = 0, then print <code>Jagmeet </code> with eight immediate <code>tty</code> instructions.</li>
+        <li><strong>Loop 1, eight times.</strong> Load R0 into ACC and <code>store 5 0</code> it to data RAM, print <code>Singh</code>, compute the next term (R3 = R1 + R0), shift (R0 = R1, R1 = R3), increment R5 and R2, and repeat with <code>bnq 6 loop_singh</code>.</li>
+        <li><strong>Read-phase setup.</strong> Reset R5 and R2 to 0, set R4 = 48, and reset the Fibonacci seeds.</li>
+        <li><strong>Loop 2, eight times.</strong> <code>load 5 0</code>, copy the value to R3, print its tens digit (unless it is zero) and its ones digit, print a comma, increment R5 and R2, and repeat with <code>bnq 6 loop_print</code>.</li>
+      </ol>
+
+      <h3>Leading-zero suppression</h3>
+      <p>This is the digit-printing part of loop 2, from <code>code.asm</code>:</p>
+<pre><code><span class="c"># 2. Extract and Print Tens Digit</span>
+<span class="hl">div 10</span>           <span class="c"># ACC = ACC / 10</span>
+bnq 7 print_tens <span class="c"># If Tens &gt; 0, jump to print it</span>
+addi 7 1
+bnq 7 print_ones <span class="c"># Else, unconditional jump to Ones digit</span>
+
+print_tens:
+add 4            <span class="c"># Add 48 to convert to ASCII</span>
+ttyreg 0
+
+<span class="c"># 3. Extract and Print Ones Digit</span>
+print_ones:
+addi 3 0         <span class="c"># Reload original number from R3</span>
+<span class="hl">mod 10</span>           <span class="c"># ACC = ACC % 10</span>
+add 4            <span class="c"># Add 48 to convert to ASCII</span>
+ttyreg 0
+
+tty 44           <span class="c"># Print comma ','</span></code></pre>
+      <p>After <code>div 10</code>, ACC holds the tens digit. <code>bnq 7 print_tens</code> compares it with R7, which is always 0: a non-zero tens digit (13 / 10 = 1) branches to the code that adds 48 and prints it. When the tens digit is zero, <code>addi 7 1</code> sets ACC to 1, so the next <code>bnq 7</code> is always taken and skips straight to the ones digit. Because <code>div</code> overwrites the accumulator, the original value is copied to R3 beforehand and reloaded before <code>mod 10</code>.</p>
+
+      <h3>Two-pass assembler</h3>
+      <p><code>assembler.py</code> makes two passes. Pass 1 strips <code>#</code> comments and whitespace and records every <code>label:</code> at its ROM word address. Pass 2 encodes each instruction and prints a Logisim <code>v2.0 raw</code> hex image. Branches and the div/mod flag are encoded like this:</p>
+<pre><code><span class="hl">elif op == "bnq":</span>
+    opcode = 5
+    reg0 = int(fields[1])
+    target = fields[2]
+    immediate = labels[target] - current_address if target in labels else int(target)
+    machine_code = ((immediate &lt;&lt; 8) | (reg0 &lt;&lt; 3) | opcode) &amp; 0xffff
+
+<span class="hl">elif op == "mod":</span>
+    opcode = 7
+    immediate = int(fields[1])
+    machine_code = (immediate &lt;&lt; 8) | (16 &lt;&lt; 3) | opcode</code></pre>
+      <p>Branch offsets are PC-relative (target address minus the current address). The <code>&amp; 0xffff</code> mask turns a negative offset into an 8-bit two's-complement value in the top byte: <code>bnq 6 loop_singh</code> at address 38 jumps back to address 20, an offset of −18, so it encodes as <code>ee35</code>. For <code>mod</code>, <code>16 &lt;&lt; 3</code> sets bit 7, which is why <code>div 10</code> is <code>0a07</code> and <code>mod 10</code> is <code>0a87</code>.</p>
+
+      <h2 id="verification">Verification</h2>
+      <p>I assembled the program, loaded the image into the instruction ROM in Logisim, and ran it. The TTY output:</p>
+<pre><code>Jagmeet SinghSinghSinghSinghSinghSinghSinghSingh0,1,1,2,3,5,8,13,</code></pre>
+      <figure>
+        <img class="shot" src="../images/logisim-tty-output.png" width="900" height="534" loading="lazy" alt="Logisim TTY display showing Jagmeet SinghSinghSinghSinghSinghSinghSinghSingh0,1,1,2,3,5,8,13,">
+        <figcaption>The TTY component in Logisim after one pass through the program.</figcaption>
+      </figure>
+      <p>That covers all four tasks: the first name once, the last name eight times, the Fibonacci values read back from data RAM, and single-digit values printed without a leading zero while 13 prints both digits. After the first loop, global data RAM holds <code>0, 1, 1, 2, 3, 5, 8, 13</code> at addresses 0–7. The instructor verified the working program.</p>
+      <p>I also checked the machine code itself: the hex image loaded into the instruction ROM matched the assembler's output character for character. The program assembles to 76 words, from <code>0001</code> to <code>dc3d</code>.</p>
+<pre><code>$ python3 assembler.py code.asm
+v2.0 raw
+0001  003c  0839  0034  0039  0014  0039  0004  0139  000c  0039  002c  4a02  ...  dc3d</code></pre>
+
+      <h3>Edge cases the design handles</h3>
+      <ul>
+        <li><strong>Leading zeros.</strong> Without the zero check, 0 through 8 would print as <code>00</code> through <code>08</code>. The branch on the tens digit prints those as one character, while 13 still prints both digits.</li>
+        <li><strong><code>div</code> overwrites its input.</strong> The quotient replaces the value in ACC, but <code>mod</code> needs the original number. Saving it to R3 before <code>div</code> and reloading it before <code>mod</code> keeps both digits correct.</li>
+        <li><strong>Always-taken branch.</strong> To skip the tens digit, the code sets ACC to 1 and branches on ACC ≠ R7, which is always 0, so the branch is always taken.</li>
+        <li><strong>Backward branches.</strong> Both loops branch backward, so their offsets are negative. The mask in the assembler encodes them correctly: −18 as <code>ee35</code> for loop 1, and −36 as <code>dc3d</code> for the jump from the end of the program back to <code>loop_infinite</code>.</li>
+      </ul>
+
+      <h2 id="next">Limitations and next steps</h2>
+      <ul>
+        <li><strong>Two-digit output.</strong> The print loop handles tens and ones, which covers every value this program stores (up to 13). Printing values of 100 or more needs one more <code>div</code>/<code>mod</code> step for a hundreds digit.</li>
+        <li><strong>Assembler error checking.</strong> The assembler does not check that a branch offset fits in 8 bits or that a register number is 0–7. It reports an unknown mnemonic and skips it, but pass 1 has already counted that line, so every instruction after it would land one address earlier than its labels expect. Next I would make it stop with an error instead.</li>
+      </ul>
+
+      <div class="links">
+        <a class="button" href="https://github.com/JagmeetSingh24/logisim-accumulator-cpu">Code on GitHub</a>
+        <a class="button" href="../index.html">Back to all projects</a>
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    Jagmeet Singh · Computer Engineering, Sacramento State
+  </footer>
+</body>
+</html>
