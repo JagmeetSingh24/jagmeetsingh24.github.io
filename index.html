@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jagmeet Singh | Computer Engineering</title>
+  <meta name="description" content="Jagmeet Singh, computer engineering student at Sacramento State graduating Spring 2027, interested in integrated circuit design. Projects in digital datapath design, analog filtering, and concurrent C.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav aria-label="Site">
+      <a class="home" href="index.html">Jagmeet Singh</a>
+      <a href="#projects">Projects</a>
+      <a href="https://github.com/JagmeetSingh24">GitHub</a>
+      <a href="https://www.linkedin.com/in/jagmeet-singh-196a423b4/">LinkedIn</a>
+      <a href="mailto:jag24j@gmail.com">Email</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>Jagmeet Singh</h1>
+      <p class="tagline">Computer engineering student at Sacramento State · Graduating Spring 2027 · Interested in integrated circuit design</p>
+      <p class="bio">I'm looking for roles in integrated circuit design. My projects range from digital logic (extending a CPU datapath with a hardware divider and new instructions) to analog work (designing and measuring a filter that picks out an inaudible ultrasonic attack) to concurrent systems code in C.</p>
+      <div class="links">
+        <a class="button" href="mailto:jag24j@gmail.com">jag24j@gmail.com</a>
+        <a class="button" href="https://github.com/JagmeetSingh24">GitHub</a>
+        <a class="button" href="https://www.linkedin.com/in/jagmeet-singh-196a423b4/">LinkedIn</a>
+      </div>
+    </section>
+
+    <h2 id="projects">Projects</h2>
+    <div class="cards">
+      <article class="card">
+        <div class="meta">CPE 142 · Digital logic and computer architecture</div>
+        <h3><a href="projects/logisim-accumulator-cpu.html">An accumulator CPU with hardware divide and remainder</a></h3>
+        <p>I extended a 16-bit-instruction CPU in Logisim with a hardware divider, a 4-to-1 result multiplexer, and new <code>div</code>/<code>mod</code> instructions, and wrote a two-pass Python assembler for it. The CPU stores the first eight Fibonacci numbers in RAM, reads them back, and prints them as multi-digit decimal text without leading zeros.</p>
+        <ul class="tags">
+          <li>Datapath design</li><li>Instruction set design</li><li>Logisim</li><li>Python</li>
+        </ul>
+        <div class="links">
+          <a class="button" href="projects/logisim-accumulator-cpu.html">Read the case study</a>
+          <a class="button" href="https://github.com/JagmeetSingh24/logisim-accumulator-cpu">Code on GitHub</a>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="meta">CURE lab · Analog filtering and signals</div>
+        <h3><a href="projects/dolphin-attack-detection.html">Detecting an inaudible voice-command attack with a high-pass filter</a></h3>
+        <p>I reproduced the DolphinAttack on the bench, modeled its spectrum in MATLAB, and designed a passive RC high-pass filter (cutoff ≈ 10.6 kHz) that passes the 25–35 kHz attack band with under 1 dB of loss while cutting 1 kHz speech by about 20 dB. The page also covers why my speaker-based countermeasure fell short.</p>
+        <ul class="tags">
+          <li>Analog filter design</li><li>Oscilloscope FFT</li><li>Amplitude modulation</li><li>MATLAB</li>
+        </ul>
+        <div class="links">
+          <a class="button" href="projects/dolphin-attack-detection.html">Read the case study</a>
+          <a class="button" href="https://github.com/JagmeetSingh24/dolphin-attack-detection">Code and files on GitHub</a>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="meta">CSC 139 · Operating systems and concurrency</div>
+        <h3><a href="projects/concurrent-fetch-cache.html">A concurrent cache that never makes hits wait for slow I/O</a></h3>
+        <p>I designed the synchronization for a multithreaded cache in C: hits never wait behind slow fetches, duplicate misses share a single fetch, and concurrent fetches are capped. It passes the course's stress tests, Helgrind, and Valgrind with 0 errors.</p>
+        <ul class="tags">
+          <li>C</li><li>POSIX threads</li><li>Concurrency</li><li>Valgrind / Helgrind</li>
+        </ul>
+        <div class="links">
+          <a class="button" href="projects/concurrent-fetch-cache.html">Read the case study</a>
+          <a class="button" href="https://github.com/JagmeetSingh24/concurrent-fetch-cache">Code on GitHub</a>
+        </div>
+      </article>
+    </div>
+
+    <h2 id="skills">Tools I've used in these projects</h2>
+    <ul class="skills">
+      <li>Logisim-evolution (datapath and control design)</li>
+      <li>Oscilloscope FFT and bench measurement</li>
+      <li>Passive filter design</li>
+      <li>MATLAB</li>
+      <li>C and POSIX threads</li>
+      <li>Valgrind (Helgrind, Memcheck)</li>
+      <li>Python</li>
+      <li>Git and GitHub</li>
+    </ul>
+  </main>
+
+  <footer class="site-footer">
+    Jagmeet Singh · Computer Engineering, Sacramento State · <a href="mailto:jag24j@gmail.com">jag24j@gmail.com</a>
+  </footer>
+</body>
+</html>
