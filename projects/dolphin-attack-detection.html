@@ -13,6 +13,8 @@
       <a class="home" href="../index.html">Jagmeet Singh</a>
       <a href="../index.html#projects">Projects</a>
       <a href="https://github.com/JagmeetSingh24">GitHub</a>
+      <a href="https://www.linkedin.com/in/jagmeet-singh-196a423b4/">LinkedIn</a>
+      <a href="mailto:jag24j@gmail.com">Email</a>
     </nav>
   </header>
 
@@ -22,7 +24,7 @@
       <p class="lede">I reproduced the DolphinAttack on the bench with an ultrasonic speaker and a microphone, then built a passive RC high-pass filter that separates the ultrasonic attack signal from normal speech.</p>
 
       <dl class="facts">
-        <div><dt>Role</dt><dd>Solo. The lab provided the attack setup; I designed the filter and the countermeasure and wrote the MATLAB model</dd></div>
+        <div><dt>Role</dt><dd>Solo. The lab provided the attack setup; I designed the filter and the countermeasure and wrote a MATLAB sketch of the expected spectrum</dd></div>
         <div><dt>Program</dt><dd>CURE lab, Computer Engineering, Fall 2025</dd></div>
         <div><dt>Tools</dt><dd>Ultrasonic speaker, microphone, Keysight oscilloscope (FFT), RC filter, MATLAB</dd></div>
         <div><dt>Result</dt><dd>Filter isolates the ultrasonic band; the speaker-based countermeasure was too weak to work</dd></div>
@@ -41,7 +43,7 @@
         <li>Design a passive high-pass filter that separates the ultrasonic part of the signal from normal speech.</li>
         <li>Use that high-frequency signal as an alarm: a way for a device to detect, or interrupt, an incoming inaudible command.</li>
       </ol>
-      <p>I did this lab on my own. The lab provided the attack setup (the ultrasonic speaker driving the microphone); the high-pass filter, the countermeasure, and the MATLAB model of the spectrum are my work.</p>
+      <p>I did this lab on my own. The lab provided the attack setup (the ultrasonic speaker driving the microphone); the high-pass filter, the countermeasure, and the MATLAB sketch of the expected spectrum are my work.</p>
 
       <h2 id="setup">How I set it up</h2>
       <figure class="wide">
@@ -104,8 +106,18 @@
 <pre><code>f<sub>sidebands</sub> = f<sub>carrier</sub> ± f<sub>tone</sub>
 f<sub>sidebands</sub> = 30 kHz ± 5 kHz = 25 kHz and 35 kHz</code></pre>
       <p>The microphone's output showed exactly that: a 5 kHz baseband component plus three peaks in the 30 kHz range. The 5 kHz component is the attack working: the microphone's nonlinearity turned an inaudible ultrasonic signal back into an in-band tone that the device would process.</p>
-      <h3>Modeling the spectrum in MATLAB</h3>
-      <p>To check what the microphone output should look like in the FFT domain, I wrote a MATLAB model, <code>DolphinAttack.m</code>. It builds the 30 kHz AM signal plus the demodulated 5 kHz component and plots their single-sided FFT in dB:</p>
+      <h3>Why the microphone produces a 5 kHz tone</h3>
+      <p>A perfectly linear microphone would pass only the ultrasonic components, and nothing would land in the audio band. The attack works because real microphones are slightly nonlinear. Modeling that with a small second-order term:</p>
+<pre><code>y = x + a₂·x²,   where   x = (1 + m·cos ω<sub>m</sub>t)·sin ω<sub>c</sub>t
+low-frequency part of a₂·x² = a₂·[ (1/2 + m²/4) + m·cos ω<sub>m</sub>t + (m²/4)·cos 2ω<sub>m</sub>t ]</code></pre>
+      <p>The square-law term demodulates the envelope: it puts a component at the 5 kHz tone with amplitude a₂·m, plus a 10 kHz harmonic with amplitude a₂·m²/4. The linear term keeps the 25, 30 and 35 kHz components, and the rest of a₂·x² lands up near twice the carrier (50–70 kHz), far above the audio band. With m = 2:</p>
+<pre><code>5 kHz amplitude  = a₂·m      = a₂·2
+10 kHz amplitude = a₂·m²/4   = a₂·1
+ratio = 1/2  →  20·log<sub>10</sub>(1/2) ≈ −6 dB</code></pre>
+      <p>So this model predicts a 10 kHz harmonic about 6 dB below the 5 kHz tone. Checking that against a scope capture of the microphone output before the filter is a next step.</p>
+
+      <h3>Sketching the expected spectrum in MATLAB</h3>
+      <p>To picture the microphone output in the FFT domain, I wrote <code>DolphinAttack.m</code>. It's a sketch rather than a model: it adds the 5 kHz term directly at a fixed amplitude of 0.707 instead of deriving it from the microphone's nonlinearity, so it draws the spectrum I expected rather than checking it. It builds the 30 kHz AM signal plus that 5 kHz term and plots their single-sided FFT in dB:</p>
 <pre><code>fm = 5e3;                   <span class="c">% Baseband (modulating) frequency: 5 kHz</span>
 fc = 30e3;                  <span class="c">% Ultrasonic carrier frequency: 30 kHz</span>
 
@@ -123,10 +135,10 @@ y = s_baseband + s_ultrasonic;</code></pre>
       <p>Expanding the AM term shows where the three ultrasonic peaks come from (here f<sub>c</sub> is the carrier, as in the script):</p>
 <pre><code>(1 + m·cos 2πf<sub>m</sub>t)·sin 2πf<sub>c</sub>t = sin 2πf<sub>c</sub>t + (m/2)·[sin 2π(f<sub>c</sub> + f<sub>m</sub>)t + sin 2π(f<sub>c</sub> − f<sub>m</sub>)t]
 m = 2  →  each sideband amplitude = m/2 = 1, the same as the carrier</code></pre>
-      <p>So a modulation index of 2 makes the carrier and both sidebands the same height, and the baseband amplitude of 0.707 places the 5 kHz peak about 3 dB below them (20·log<sub>10</sub>(0.707) ≈ −3 dB). The script samples at 100 kHz, which puts the Nyquist frequency at 50 kHz, above the 35 kHz sideband.</p>
+      <p>So a modulation index of 2 makes the carrier and both sidebands the same height, and the baseband amplitude of 0.707 places the 5 kHz peak about 3 dB below them (20·log<sub>10</sub>(0.707) ≈ −3 dB). Strictly, m = 2 is overmodulation: the envelope 1 + 2·cos ω<sub>m</sub>t goes negative for part of each cycle. The spectrum math above still holds, and I chose m = 2 so the carrier and sidebands come out the same height, matching the equal-height peaks I saw. The script samples at 100 kHz, which puts the Nyquist frequency at 50 kHz, above the 35 kHz sideband.</p>
       <figure>
         <img class="shot narrow-img" src="../images/dolphin/fft-5-25-30-35khz.png" width="562" height="824" loading="lazy" alt="FFT magnitude plot with peaks at 5 kHz and at 25, 30, and 35 kHz">
-        <figcaption>The modeled spectrum: the demodulated 5 kHz component, plus the 30 kHz carrier and its sidebands at 25 and 35 kHz.</figcaption>
+        <figcaption>Expected spectrum drawn by <code>DolphinAttack.m</code> (a sketch, not a measurement): the 5 kHz component, plus the 30 kHz carrier and its sidebands at 25 and 35 kHz.</figcaption>
       </figure>
 
       <h3>Part 2: Designing the high-pass filter</h3>
@@ -190,12 +202,18 @@ f<sub>cutoff</sub> = 1 / (2π × 22 kΩ × 680 pF) = 1 / (2π × 1.496 × 10⁻�
         <img class="shot" src="../images/dolphin/scope-fft-after-hpf.jpg" width="800" height="503" loading="lazy" alt="Keysight oscilloscope FFT capture with cursors at 30.0 kHz and 35.1 kHz showing peaks in the ultrasonic band">
         <figcaption>Oscilloscope FFT of the filtered signal. The cursors sit at 30.0 kHz (carrier) and 35.1 kHz (upper sideband); their 5.1 kHz spacing matches the 5 kHz modulating tone.</figcaption>
       </figure>
-      <p><strong>The countermeasure did not work.</strong> The filter's output measured only <strong>6.4 mV RMS</strong>. Next to the attack signal reaching the microphone, that was far too weak to drive the second speaker hard enough to have any effect. The root cause is the passive design: an RC network has no gain, so on its own it can detect the attack but can't power anything to fight it.</p>
+      <p><strong>The countermeasure did not work.</strong> The filter's output measured only <strong>6.4 mV RMS</strong>. Next to the attack signal reaching the microphone, that was far too weak to drive the second speaker hard enough to have any effect. Two things work against a passive RC filter here. It has no gain, and it can't drive a load. Its output node is fed through the capacitor and shunted by the resistor, so its output impedance at 30 kHz is several kilohms (assuming the microphone module drives it from a low impedance):</p>
+<pre><code>X<sub>C</sub> = 1 / (2πfC) = 1 / (2π × 30 kHz × 680 pF) ≈ 7.8 kΩ
+|Z<sub>out</sub>| = R·X<sub>C</sub> / √(R² + X<sub>C</sub>²) = (22 kΩ × 7.8 kΩ) / √(22² + 7.8²) kΩ ≈ 7.4 kΩ</code></pre>
+      <p>A speaker connected across the resistor sits in parallel with it, which pulls the output down and moves the cutoff up. The second speaker's impedance at 30 kHz depends on the part, so as an example take a piezo transducer of about 3 kΩ:</p>
+<pre><code>R<sub>eff</sub> = R ∥ R<sub>L</sub> = (22 kΩ × 3 kΩ) / (22 kΩ + 3 kΩ) ≈ 2.64 kΩ
+f<sub>cutoff</sub> = 1 / (2π × 2.64 kΩ × 680 pF) ≈ 88.7 kHz</code></pre>
+      <p>That moves the cutoff from 10.6 kHz to about 89 kHz, so the 25–35 kHz attack band now falls below the cutoff: the gain at 30 kHz drops from −0.5 dB to about −9.9 dB. An 8 Ω speaker would be far worse, about −60 dB at 30 kHz. Either way, a passive filter can detect the attack but can't drive a transducer to fight it.</p>
 
       <h2 id="next">What I learned and what I'd do next</h2>
       <ul>
         <li><strong>Why the attack works.</strong> The microphone's nonlinear behavior demodulates the 5 kHz signal riding on the 30 kHz carrier, so the device receives a command that no person in the room can hear.</li>
-        <li><strong>Detection is easy; disruption needs gain.</strong> A simple passive filter is enough to flag ultrasonic energy, but any countermeasure has to amplify that signal first. Next I would add an op-amp stage after the filter, or use a digital down-converter, either to disrupt the attack or to shift it down so that it becomes audible to the people nearby.</li>
+        <li><strong>Detection is easy; disruption needs a buffer and gain.</strong> A simple passive filter is enough to flag ultrasonic energy, but a countermeasure has to drive a load. Next I would put an op-amp stage between the filter and the speaker. Its high input impedance wouldn't load the filter or shift its cutoff, and its low output impedance and gain could actually drive a transducer. A digital down-converter is the other option, either to disrupt the attack or to shift it down so that it becomes audible to the people nearby.</li>
         <li><strong>Limitation.</strong> I ran out of lab time before building a complete defense. With more time, my goal would be to process the filter's output to reliably detect or disrupt the attack.</li>
       </ul>
 
@@ -207,7 +225,7 @@ f<sub>cutoff</sub> = 1 / (2π × 22 kΩ × 680 pF) = 1 / (2π × 1.496 × 10⁻�
   </main>
 
   <footer class="site-footer">
-    Jagmeet Singh · Computer Engineering, Sacramento State
+    Jagmeet Singh · Computer Engineering, Sacramento State · <a href="mailto:jag24j@gmail.com">jag24j@gmail.com</a> · <a href="https://www.linkedin.com/in/jagmeet-singh-196a423b4/">LinkedIn</a>
   </footer>
 </body>
 </html>

@@ -13,6 +13,8 @@
       <a class="home" href="../index.html">Jagmeet Singh</a>
       <a href="../index.html#projects">Projects</a>
       <a href="https://github.com/JagmeetSingh24">GitHub</a>
+      <a href="https://www.linkedin.com/in/jagmeet-singh-196a423b4/">LinkedIn</a>
+      <a href="mailto:jag24j@gmail.com">Email</a>
     </nav>
   </header>
 
@@ -34,7 +36,7 @@
       </div>
 
       <h2 id="problem">The problem</h2>
-      <p>Starting from a basic accumulator-based CPU, I upgraded both the hardware datapath and the instruction set to handle memory storage, multi-digit integer decomposition, and ASCII text output. The finished processor uses 16-bit instructions and has an ALU, an eight-register file (R0–R7), an opcode decoder, global data RAM, instruction ROM, and a TTY display. It has to run four tasks end to end:</p>
+      <p>I built the base accumulator CPU myself in earlier CPE 142 labs; this project extends it. I upgraded both the hardware datapath and the instruction set to handle memory storage, multi-digit integer decomposition, and ASCII text output. The finished processor uses 16-bit instructions and has an ALU, an eight-register file (R0–R7), an opcode decoder, global data RAM, instruction ROM, and a TTY display. It has to run four tasks end to end:</p>
       <ol>
         <li><strong>Static string output.</strong> Print my first name once, then print my last name eight times in a loop.</li>
         <li><strong>Fibonacci and data memory.</strong> Compute the first eight Fibonacci numbers (0, 1, 1, 2, 3, 5, 8, 13) inside that loop, <code>store</code> each one to data RAM, then <code>load</code> them back in a second loop.</li>
@@ -42,7 +44,7 @@
         <li><strong>Leading-zero suppression.</strong> Print single-digit values as <code>5</code>, not <code>05</code>.</li>
       </ol>
       <p>Task 3 is the hard one. Printing <code>13</code> takes two characters, and the CPU had no way to split a number into digits: there was no divide or remainder in the hardware or in the instruction set. Adding them meant changing the datapath, the instruction encoding, and the assembler together. On top of that, opcode 7 was the last free opcode, and the program needs all eight registers.</p>
-      <p>I designed and built everything on this page myself (the circuit, the instruction encoding, the assembler, and the program); no starter code was provided.</p>
+      <p>No starter code was provided: the base CPU is my own from those earlier labs, and I wrote the instruction encoding, the assembler, and the program for this one. The one library part is the divider itself, which is Logisim's built-in <em>Arithmetic → Divider</em> block. My design work was integrating it into the datapath: the 4-to-1 result mux, the write-enable change, and sharing one opcode between <code>div</code> and <code>mod</code>.</p>
 
       <h2 id="architecture">Architecture</h2>
       <figure class="wide">
@@ -160,12 +162,12 @@
             <text class="t-small" x="42" y="558">added for div/mod: divider, 4:1 math mux, 4-input OR</text>
           </svg>
         </div>
-        <figcaption>Datapath, simplified. Highlighted blocks are the three hardware changes for <code>div</code> and <code>mod</code>.</figcaption>
+        <figcaption>Datapath, simplified. Highlighted blocks are the three hardware changes for <code>div</code> and <code>mod</code>. The divider is Logisim's library block; the wiring around it, the 4:1 mux and the OR gate are mine.</figcaption>
       </figure>
 
       <h3>Three hardware changes</h3>
       <ul>
-        <li><strong>Divider unit</strong> placed next to the ALU and matched to the CPU's data width. The dividend comes straight from the accumulator's output bus, and the divisor comes from the instruction's immediate bus (10 for decimal digits). It outputs a quotient and a remainder.</li>
+        <li><strong>Divider unit:</strong> Logisim's built-in <em>Arithmetic → Divider</em> block, set to the CPU's data width and placed next to the ALU. I wired its dividend to the accumulator's output bus and its divisor to the instruction's immediate bus (10 for decimal digits). It outputs a quotient and a remainder.</li>
         <li><strong>4-to-1 math multiplexer</strong> in front of the accumulator's data input. Input 00 carries the original 2-to-1 ALU/RAM mux output (<code>addi</code>, <code>add</code>, <code>load</code>); the other inputs carry the divider's quotient (<code>div</code>) and remainder (<code>mod</code>).</li>
         <li><strong>Accumulator write enable</strong> widened from a 3-input to a 4-input OR gate, so the accumulator also latches <code>div</code> and <code>mod</code> results.</li>
       </ul>
@@ -292,7 +294,7 @@ v2.0 raw
   </main>
 
   <footer class="site-footer">
-    Jagmeet Singh · Computer Engineering, Sacramento State
+    Jagmeet Singh · Computer Engineering, Sacramento State · <a href="mailto:jag24j@gmail.com">jag24j@gmail.com</a> · <a href="https://www.linkedin.com/in/jagmeet-singh-196a423b4/">LinkedIn</a>
   </footer>
 </body>
 </html>

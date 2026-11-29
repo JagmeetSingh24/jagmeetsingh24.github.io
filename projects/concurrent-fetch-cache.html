@@ -13,6 +13,8 @@
       <a class="home" href="../index.html">Jagmeet Singh</a>
       <a href="../index.html#projects">Projects</a>
       <a href="https://github.com/JagmeetSingh24">GitHub</a>
+      <a href="https://www.linkedin.com/in/jagmeet-singh-196a423b4/">LinkedIn</a>
+      <a href="mailto:jag24j@gmail.com">Email</a>
     </nav>
   </header>
 
@@ -271,7 +273,7 @@ STATS hits=0 coalesced_hits=0 misses=3 fetches=2 fetch_fails=0 peak_fetches=2/2 
 
       <h2 id="debugging">The bug ticket ordering fixes</h2>
       <p>A pthread mutex isn't fair. A worker that unlocks and immediately takes its next request can grab the lock again before a sleeping thread wakes up. That means a <code>GET</code> that needs a slow fetch can be passed by every later hit, so the hits finish before the fetch even starts. The test that checks hits run <em>during</em> a fetch then fails, but only sometimes, depending on the schedule.</p>
-      <p>My fix gives every request a ticket. The dispatcher already numbers requests in trace order, so a request waits until every earlier request has entered:</p>
+      <p>My fix gives every <code>GET</code> and <code>PUT</code> a ticket. The dispatcher already numbers requests in trace order, so a request waits until every earlier request has entered:</p>
 <pre><code>static void wait_for_turn(cache_sync_t *sync, request_t *req) {
     while (req-&gt;sequence != sync-&gt;next_seq &amp;&amp; !sync-&gt;shutdown)
         pthread_cond_wait(&amp;sync-&gt;turn_cv, &amp;sync-&gt;lock);
@@ -281,7 +283,7 @@ STATS hits=0 coalesced_hits=0 misses=3 fetches=2 fetch_fails=0 peak_fetches=2/2 
         pthread_cond_broadcast(&amp;sync-&gt;turn_cv);
     }
 }</code></pre>
-      <p>Only this first short step is ordered. A request that then waits for a slot or an in-flight key releases the lock, so later requests keep moving. To measure the effect, I disabled only <code>wait_for_turn</code> and reran the <code>parallel_hits</code> check:</p>
+      <p>Only this first short step is ordered. A request that then waits for a slot or an in-flight key releases the lock, so later requests keep moving. <code>SHUTDOWN</code> doesn't take a ticket: the worker that claims it calls <code>cache_shutdown()</code> directly, so shutdown can take effect before earlier requests have entered, and those requests then see <code>shutdown</code> in <code>wait_for_turn</code> and <code>ABORT</code> instead of waiting for a turn that will never come. To measure the effect, I disabled only <code>wait_for_turn</code> and reran the <code>parallel_hits</code> check:</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Version</th><th><code>parallel_hits</code> check failed</th></tr></thead>
@@ -316,7 +318,7 @@ FETCH_DONE req=1 client=1 key=slow_obj size=200</code></pre>
       <ul>
         <li><strong>One lock for everything.</strong> All in-memory work is serialized. That's fine at this program's limit of 16 client threads with short critical sections, but at higher core counts the lock would become the bottleneck. Finer-grained locking, for example per hash bucket, would help, but the pool and eviction state are global, so it needs a careful lock order.</li>
         <li><strong>Linear in-flight list.</strong> Finding a key's record scans the list. Only a handful of keys are in flight at once, so this is cheap, but a hash table keyed by name would scale better.</li>
-        <li><strong>Ordered entry has a cost.</strong> The ticket makes every request's first step wait for all earlier requests to enter, trading some raw throughput for fairness and trace order.</li>
+        <li><strong>Ordered entry has a cost.</strong> The ticket makes every <code>GET</code> and <code>PUT</code> wait for all earlier requests to enter, trading some raw throughput for fairness and trace order.</li>
       </ul>
 
       <div class="links">
@@ -327,7 +329,7 @@ FETCH_DONE req=1 client=1 key=slow_obj size=200</code></pre>
   </main>
 
   <footer class="site-footer">
-    Jagmeet Singh · Computer Engineering, Sacramento State
+    Jagmeet Singh · Computer Engineering, Sacramento State · <a href="mailto:jag24j@gmail.com">jag24j@gmail.com</a> · <a href="https://www.linkedin.com/in/jagmeet-singh-196a423b4/">LinkedIn</a>
   </footer>
 </body>
 </html>

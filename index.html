@@ -35,7 +35,7 @@
       <article class="card">
         <div class="meta">CPE 142 · Digital logic and computer architecture</div>
         <h3><a href="projects/logisim-accumulator-cpu.html">An accumulator CPU with hardware divide and remainder</a></h3>
-        <p>I extended a 16-bit-instruction CPU in Logisim with a hardware divider, a 4-to-1 result multiplexer, and new <code>div</code>/<code>mod</code> instructions, and wrote a two-pass Python assembler for it. The CPU stores the first eight Fibonacci numbers in RAM, reads them back, and prints them as multi-digit decimal text without leading zeros.</p>
+        <p>I extended the 16-bit-instruction CPU I built in Logisim: I integrated Logisim's divider block into the datapath with a 4-to-1 result multiplexer, a widened write enable, and new <code>div</code>/<code>mod</code> instructions that share one opcode, and wrote a two-pass Python assembler for it. The CPU stores the first eight Fibonacci numbers in RAM, reads them back, and prints them as multi-digit decimal text without leading zeros.</p>
         <ul class="tags">
           <li>Datapath design</li><li>Instruction set design</li><li>Logisim</li><li>Python</li>
         </ul>
@@ -48,7 +48,7 @@
       <article class="card">
         <div class="meta">CURE lab · Analog filtering and signals</div>
         <h3><a href="projects/dolphin-attack-detection.html">Detecting an inaudible voice-command attack with a high-pass filter</a></h3>
-        <p>I reproduced the DolphinAttack on the bench, modeled its spectrum in MATLAB, and designed a passive RC high-pass filter (cutoff ≈ 10.6 kHz) that passes the 25–35 kHz attack band with under 1 dB of loss while cutting 1 kHz speech by about 20 dB. The page also covers why my speaker-based countermeasure fell short.</p>
+        <p>I reproduced the DolphinAttack on the bench, sketched its expected spectrum in MATLAB, and designed a passive RC high-pass filter (cutoff ≈ 10.6 kHz) that passes the 25–35 kHz attack band with under 1 dB of loss while cutting 1 kHz speech by about 20 dB. The page also covers why my speaker-based countermeasure fell short: a passive filter has no gain, and the speaker loads it.</p>
         <ul class="tags">
           <li>Analog filter design</li><li>Oscilloscope FFT</li><li>Amplitude modulation</li><li>MATLAB</li>
         </ul>
@@ -86,7 +86,7 @@
   </main>
 
   <footer class="site-footer">
-    Jagmeet Singh · Computer Engineering, Sacramento State · <a href="mailto:jag24j@gmail.com">jag24j@gmail.com</a>
+    Jagmeet Singh · Computer Engineering, Sacramento State · <a href="mailto:jag24j@gmail.com">jag24j@gmail.com</a> · <a href="https://www.linkedin.com/in/jagmeet-singh-196a423b4/">LinkedIn</a>
   </footer>
 </body>
 </html>
